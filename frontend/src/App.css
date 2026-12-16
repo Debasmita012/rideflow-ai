@@ -1,13 +1,27 @@
 
+/* ========================================
+   RIDEFLOW AI - GLOBAL STYLES
+======================================== */
+
 * {
   box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root {
+  font-family: Inter, Arial, sans-serif;
+  color: #f8fafc;
+  background: #090e1b;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
 }
 
 body {
-  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
   background: #090e1b;
   color: #f8fafc;
-  font-family: Inter, Arial, sans-serif;
 }
 
 a {
@@ -15,12 +29,15 @@ a {
   text-decoration: none;
 }
 
-.home {
-  min-height: 100vh;
-  background:
-    radial-gradient(circle at 75% 40%, #142d55 0%, transparent 40%),
-    #090e1b;
+button,
+input,
+select {
+  font: inherit;
 }
+
+/* ========================================
+   NAVIGATION
+======================================== */
 
 nav {
   display: flex;
@@ -31,11 +48,39 @@ nav {
 
 nav h2 {
   color: #60a5fa;
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -1px;
 }
 
 nav div {
   display: flex;
+  align-items: center;
   gap: 25px;
+}
+
+nav a {
+  color: #cbd5e1;
+  transition: color 0.2s ease;
+}
+
+nav a:hover {
+  color: #60a5fa;
+}
+
+/* ========================================
+   HOME PAGE
+======================================== */
+
+.home {
+  min-height: 100vh;
+  background:
+    radial-gradient(
+      circle at 75% 40%,
+      #142d55 0%,
+      transparent 40%
+    ),
+    #090e1b;
 }
 
 .hero {
@@ -44,15 +89,19 @@ nav div {
 }
 
 .tag {
+  display: inline-block;
   color: #60a5fa;
   letter-spacing: 3px;
   font-size: 12px;
   font-weight: bold;
+  margin-bottom: 20px;
 }
 
 .hero h1 {
   font-size: clamp(45px, 7vw, 80px);
   line-height: 1.1;
+  letter-spacing: -3px;
+  margin-bottom: 25px;
 }
 
 .hero h1 span {
@@ -64,7 +113,12 @@ nav div {
   line-height: 1.8;
   max-width: 550px;
   font-size: 17px;
+  margin-bottom: 35px;
 }
+
+/* ========================================
+   BUTTONS
+======================================== */
 
 .primary-btn,
 button {
@@ -76,13 +130,39 @@ button {
   color: white;
   font-weight: bold;
   cursor: pointer;
+  transition:
+    background 0.2s ease,
+    transform 0.2s ease;
 }
+
+.primary-btn:hover,
+button:hover {
+  background: #3b82f6;
+  transform: translateY(-2px);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* ========================================
+   AUTHENTICATION PAGES
+======================================== */
 
 .auth-container {
   min-height: 100vh;
   display: grid;
   place-items: center;
   padding: 20px;
+  background:
+    radial-gradient(
+      circle at 50% 30%,
+      #142d55 0%,
+      transparent 45%
+    ),
+    #090e1b;
 }
 
 .auth-card {
@@ -95,11 +175,22 @@ button {
   background: #111a2c;
   border: 1px solid #263750;
   border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+
+.auth-card h1 {
+  color: #60a5fa;
+  font-size: 30px;
 }
 
 .auth-card p {
   color: #94a3b8;
+  line-height: 1.6;
 }
+
+/* ========================================
+   INPUTS AND SELECT
+======================================== */
 
 input,
 select {
@@ -109,9 +200,166 @@ select {
   border: 1px solid #334155;
   background: #0b1324;
   color: white;
+  outline: none;
+  transition: border 0.2s ease;
 }
 
-button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+input::placeholder {
+  color: #64748b;
+}
+
+input:focus,
+select:focus {
+  border-color: #3b82f6;
+}
+
+select option {
+  background: #111a2c;
+  color: white;
+}
+
+/* ========================================
+   BOOKING PAGE
+======================================== */
+
+.booking-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 30px;
+  background:
+    radial-gradient(
+      circle at 75% 35%,
+      #142d55 0%,
+      transparent 40%
+    ),
+    #090e1b;
+}
+
+.booking-card {
+  width: 100%;
+  max-width: 500px;
+  padding: 35px;
+  background: #111a2c;
+  border: 1px solid #263750;
+  border-radius: 18px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+
+.booking-card h1 {
+  color: #60a5fa;
+  margin-bottom: 12px;
+}
+
+.booking-card > p {
+  color: #94a3b8;
+  margin-bottom: 20px;
+}
+
+.booking-card label {
+  display: block;
+  margin: 18px 0 8px;
+  color: #cbd5e1;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.booking-card input {
+  margin-bottom: 10px;
+}
+
+.booking-card > button {
+  width: 100%;
+  margin-top: 20px;
+}
+
+/* ========================================
+   FARE ESTIMATION
+======================================== */
+
+.fare-box {
+  margin-top: 25px;
+  padding: 22px;
+  background: #172554;
+  border: 1px solid #1e40af;
+  border-radius: 12px;
+}
+
+.fare-box h2,
+.fare-box h3 {
+  color: #bfdbfe;
+  margin-bottom: 12px;
+}
+
+.fare-box h1 {
+  font-size: 36px;
+  margin-bottom: 15px;
+}
+
+.fare-box p {
+  color: #cbd5e1;
+  margin: 10px 0;
+}
+
+.fare-box button {
+  width: 100%;
+  margin-top: 15px;
+}
+
+/* ========================================
+   RESPONSIVE DESIGN
+======================================== */
+
+@media (max-width: 768px) {
+  nav {
+    padding: 20px 5%;
+  }
+
+  nav div {
+    gap: 12px;
+  }
+
+  nav a {
+    font-size: 13px;
+  }
+
+  .hero {
+    padding: 100px 7%;
+  }
+
+  .hero h1 {
+    letter-spacing: -2px;
+  }
+
+  .booking-page {
+    padding: 18px;
+  }
+
+  .booking-card {
+    padding: 25px;
+  }
+}
+
+@media (max-width: 480px) {
+  nav {
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  nav div {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .hero {
+    padding: 80px 6%;
+  }
+
+  .hero h1 {
+    font-size: 45px;
+  }
+
+  .auth-card {
+    padding: 25px;
+  }
 }
