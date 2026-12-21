@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.events.producer import publish_ride_event
 from app.db.database import get_db
 from app.models.ride import Ride, RideStatus
 from app.models.user import User, UserRole
@@ -13,7 +14,7 @@ from app.api.v1.endpoints.users import get_current_user
 router = APIRouter(prefix="/rides", tags=["Rides"])
 
 
-def calculate_ride_estimate(data):
+def calculate_ride_estimate(data: RideCreate):
     return calculate_fare(
         data.pickup_latitude,
         data.pickup_longitude,
@@ -28,19 +29,25 @@ def estimate_fare(
     current_user: User = Depends(get_current_user)
 ):
     if current_user.role != UserRole.PASSENGER:
-        raise HTTPException(403, "Passenger access required")
+        raise HTTPException(
+            status_code=403,
+            detail="Passenger access required"
+        )
 
     return calculate_ride_estimate(data)
 
 
 @router.post("/", response_model=RideResponse, status_code=201)
-def create_ride(
+async def create_ride(
     data: RideCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     if current_user.role != UserRole.PASSENGER:
-        raise HTTPException(403, "Only passengers can book rides")
+        raise HTTPException(
+            status_code=403,
+            detail="Only passengers can book rides"
+        )
 
     estimate = calculate_ride_estimate(data)
 
@@ -61,6 +68,16 @@ def create_ride(
     db.add(ride)
     db.commit()
     db.refresh(ride)
+
+    # Publish ride booking event to Kafka
+    try:
+        await publish_ride_event(
+            event_type="ride_booked",
+            ride_id=ride.id,
+            passenger_id=current_user.id
+        )
+    except Exception as exc:
+        print(f"Kafka booking event failed: {exc}")
 
     return ride
 
@@ -87,20 +104,26 @@ def get_ride(
     ride = db.query(Ride).filter(Ride.id == ride_id).first()
 
     if not ride:
-        raise HTTPException(404, "Ride not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Ride not found"
+        )
 
     if (
         ride.passenger_id != current_user.id
         and ride.driver_id != current_user.id
         and current_user.role != UserRole.ADMIN
     ):
-        raise HTTPException(403, "Not authorized to view this ride")
+        raise HTTPException(
+            status_code=403,
+            detail="Not authorized to view this ride"
+        )
 
     return ride
 
 
 @router.post("/{ride_id}/cancel", response_model=RideResponse)
-def cancel_ride(
+async def cancel_ride(
     ride_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -108,20 +131,39 @@ def cancel_ride(
     ride = db.query(Ride).filter(Ride.id == ride_id).first()
 
     if not ride:
-        raise HTTPException(404, "Ride not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Ride not found"
+        )
 
     if ride.passenger_id != current_user.id:
-        raise HTTPException(403, "Not authorized")
+        raise HTTPException(
+            status_code=403,
+            detail="Not authorized"
+        )
 
     if ride.status not in (
         RideStatus.REQUESTED,
         RideStatus.SEARCHING
     ):
-        raise HTTPException(400, "Ride cannot be cancelled now")
+        raise HTTPException(
+            status_code=400,
+            detail="Ride cannot be cancelled now"
+        )
 
     ride.status = RideStatus.CANCELLED
 
     db.commit()
     db.refresh(ride)
+
+    # Publish ride cancellation event to Kafka
+    try:
+        await publish_ride_event(
+            event_type="ride_cancelled",
+            ride_id=ride.id,
+            passenger_id=current_user.id
+        )
+    except Exception as exc:
+        print(f"Kafka cancellation event failed: {exc}")
 
     return ride

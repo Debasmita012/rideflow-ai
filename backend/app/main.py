@@ -1,10 +1,10 @@
 from app.api.v1.endpoints import rides
 from contextlib import asynccontextmanager
-
+from app.events.producer import start_producer, stop_producer
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
-
+from app.api.v1.endpoints import ai
 from app.core.config import settings
 from app.db.database import engine, Base, SessionLocal
 from app.db.redis import check_redis
@@ -41,7 +41,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"]
 )
-
+app.include_router(ai.router, prefix="/api/v1")
 
 app.include_router(
     auth.router,
@@ -71,7 +71,14 @@ def api_information():
         "documentation": "/docs"
     }
 
-
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    await start_producer()
+    try:
+        yield
+    finally:
+        await stop_producer()
 @app.get("/api/v1/health")
 def health_check():
     database_status = "healthy"

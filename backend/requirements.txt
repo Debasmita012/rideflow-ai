@@ -12,3 +12,10 @@ python-multipart
 pytest
 httpx
 alembic
+aiokafka
+xgboost
+scikit-learn
+pandas
+numpy
+joblib
+email-validator
