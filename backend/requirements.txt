@@ -18,4 +18,3 @@ scikit-learn
 pandas
 numpy
 joblib
-email-validator

@@ -24,18 +24,17 @@ def verify_password(
     )
 
 
-def create_access_token(user_id: int) -> str:
-    expires = datetime.now(timezone.utc) + timedelta(
+def create_access_token(data: dict) -> str:
+    to_encode = data.copy()
+
+    expire = datetime.now(timezone.utc) + timedelta(
         minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
     )
 
-    payload = {
-        "sub": str(user_id),
-        "exp": expires
-    }
+    to_encode.update({"exp": expire})
 
     return jwt.encode(
-        payload,
+        to_encode,
         settings.JWT_SECRET,
         algorithm=settings.JWT_ALGORITHM
     )

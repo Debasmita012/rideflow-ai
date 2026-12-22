@@ -6,37 +6,47 @@ from app.schemas.user import UserRegister
 from app.core.security import hash_password, verify_password
 
 
-def register_user(data: UserRegister, db: Session):
+def register_user(db: Session, user_data: UserRegister) -> User:
     existing_user = db.query(User).filter(
-        User.email == data.email
+        User.email == user_data.email
     ).first()
 
     if existing_user:
-        raise ValueError("Email already registered")
+        raise ValueError("Email is already registered")
 
-    if data.role == UserRole.ADMIN:
+    # Public registration must never create admin accounts.
+    if user_data.role == UserRole.ADMIN:
         raise ValueError("Admin registration is not allowed")
 
     user = User(
-        full_name=data.full_name,
-        email=str(data.email).lower(),
-        hashed_password=hash_password(data.password),
-        role=data.role
+        full_name=user_data.full_name.strip(),
+        email=str(user_data.email).lower(),
+        hashed_password=hash_password(user_data.password),
+        role=user_data.role,
+        is_active=True
     )
 
-    db.add(user)
-    db.commit()
-    db.refresh(user)
+    try:
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        return user
 
-    return user
+    except Exception:
+        db.rollback()
+        raise
 
 
-def authenticate_user(email: str, password: str, db: Session):
+def authenticate_user(
+    db: Session,
+    email: str,
+    password: str
+):
     user = db.query(User).filter(
         User.email == email.lower()
     ).first()
 
-    if not user:
+    if user is None:
         return None
 
     if not verify_password(password, user.hashed_password):

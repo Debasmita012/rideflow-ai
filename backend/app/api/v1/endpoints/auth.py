@@ -24,33 +24,43 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED
 )
-def register(data: UserRegister, db: Session = Depends(get_db)):
+def register(
+    user_data: UserRegister,
+    db: Session = Depends(get_db)
+):
     try:
-        return register_user(data, db)
-    except ValueError as error:
+        user = register_user(db, user_data)
+        return user
+
+    except ValueError as exc:
         raise HTTPException(
-            status_code=400,
-            detail=str(error)
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc)
         )
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(data: UserLogin, db: Session = Depends(get_db)):
+def login(
+    login_data: UserLogin,
+    db: Session = Depends(get_db)
+):
     user = authenticate_user(
-        str(data.email),
-        data.password,
-        db
+        db,
+        login_data.email,
+        login_data.password
     )
 
     if not user:
         raise HTTPException(
-            status_code=401,
+            status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password"
         )
 
-    token = create_access_token(user.id)
+    access_token = create_access_token(
+        data={"sub": str(user.id)}
+    )
 
     return {
-        "access_token": token,
+        "access_token": access_token,
         "token_type": "bearer"
     }

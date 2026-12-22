@@ -1,24 +1,25 @@
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.security import OAuth2PasswordBearer
-
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy.orm import Session
 import jwt
 
 from app.db.database import get_db
 from app.core.config import settings
 from app.models.user import User
-from app.schemas.user import UserResponse
 
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+security = HTTPBearer()
 
 
 def get_current_user(
-    token: str = Depends(oauth2_scheme),
+    credentials: HTTPAuthorizationCredentials = Depends(security),
     db: Session = Depends(get_db)
 ):
+    token = credentials.credentials
+
     try:
         payload = jwt.decode(
             token,
@@ -26,29 +27,55 @@ def get_current_user(
             algorithms=[settings.JWT_ALGORITHM]
         )
 
-        user_id = int(payload["sub"])
+        user_id = payload.get("sub")
 
-    except (jwt.InvalidTokenError, KeyError, ValueError, TypeError):
+        if user_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid authentication token"
+            )
+
+        user = db.query(User).filter(
+            User.id == int(user_id)
+        ).first()
+
+        if user is None or not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="User not found or inactive"
+            )
+
+        return user
+
+    except (jwt.InvalidTokenError, ValueError, TypeError):
         raise HTTPException(
-            status_code=401,
-            detail="Invalid or expired token"
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"}
         )
 
-    user = db.query(User).filter(
-        User.id == user_id
-    ).first()
 
-    if not user or not user.is_active:
-        raise HTTPException(
-            status_code=401,
-            detail="User not found or inactive"
-        )
+def require_role(*allowed_roles):
+    def role_checker(current_user: User = Depends(get_current_user)):
+        if current_user.role not in allowed_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to access this resource"
+            )
 
-    return user
+        return current_user
+
+    return role_checker
 
 
-@router.get("/me", response_model=UserResponse)
-def get_profile(
+@router.get("/me")
+def get_my_profile(
     current_user: User = Depends(get_current_user)
 ):
-    return current_user
+    return {
+        "id": current_user.id,
+        "full_name": current_user.full_name,
+        "email": current_user.email,
+        "role": current_user.role,
+        "is_active": current_user.is_active
+    }
