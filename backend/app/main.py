@@ -1,10 +1,11 @@
 
 from contextlib import asynccontextmanager
-
+from app.api.v1.endpoints import auth, users, rides, ai, drivers
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
+from app.api.v1.endpoints import tracking
 from app.api.v1.endpoints import auth, users, rides, ai
 from app.db.database import engine, Base, SessionLocal
 from app.db.redis import check_redis
@@ -93,7 +94,10 @@ app.include_router(
     users.router,
     prefix="/api/v1"
 )
-
+app.include_router(
+    drivers.router,
+    prefix="/api/v1"
+)
 app.include_router(
     rides.router,
     prefix="/api/v1"
@@ -103,7 +107,7 @@ app.include_router(
     ai.router,
     prefix="/api/v1"
 )
-
+app.include_router(tracking.router)
 
 # -----------------------------------------
 # ROOT ENDPOINT
