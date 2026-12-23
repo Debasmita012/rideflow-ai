@@ -6,7 +6,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from app.api.v1.endpoints import tracking
-from app.api.v1.endpoints import auth, users, rides, ai
+from app.api.v1.endpoints import (
+    auth,
+    users,
+    rides,
+    ai,
+    drivers,
+    tracking,
+    payments,
+    admin
+)
 from app.db.database import engine, Base, SessionLocal
 from app.db.redis import check_redis
 from app.events.producer import start_producer, stop_producer
@@ -105,6 +114,15 @@ app.include_router(
 
 app.include_router(
     ai.router,
+    prefix="/api/v1"
+)
+app.include_router(
+    payments.router,
+    prefix="/api/v1"
+)
+
+app.include_router(
+    admin.router,
     prefix="/api/v1"
 )
 app.include_router(tracking.router)
