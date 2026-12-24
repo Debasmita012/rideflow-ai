@@ -1,4 +1,6 @@
 
+from math import ceil
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -8,6 +10,8 @@ from app.models.ride import Ride, RideStatus
 from app.models.user import User, UserRole
 from app.schemas.ride import RideCreate, RideResponse
 from app.services.fare_service import calculate_fare
+from app.services.matching_service import match_nearest_driver
+from app.ai.predict_eta import predict_trip_duration
 from app.api.v1.endpoints.users import get_current_user
 
 
@@ -15,12 +19,33 @@ router = APIRouter(prefix="/rides", tags=["Rides"])
 
 
 def calculate_ride_estimate(data: RideCreate):
-    return calculate_fare(
+    estimate = calculate_fare(
         data.pickup_latitude,
         data.pickup_longitude,
         data.destination_latitude,
         data.destination_longitude
     )
+
+    # Use the trained XGBoost model for the trip duration.
+    predicted_duration = ceil(
+        predict_trip_duration(estimate["distance_km"])
+    )
+
+    # Adjust the time-based fare component using the AI duration.
+    duration_difference = (
+        predicted_duration - estimate["estimated_duration_min"]
+    )
+
+    adjusted_fare = max(
+        50.0,
+        estimate["estimated_fare"] + duration_difference * 1.5
+    )
+
+    return {
+        "distance_km": estimate["distance_km"],
+        "estimated_duration_min": predicted_duration,
+        "estimated_fare": round(adjusted_fare, 2)
+    }
 
 
 @router.post("/fare")
@@ -34,7 +59,13 @@ def estimate_fare(
             detail="Passenger access required"
         )
 
-    return calculate_ride_estimate(data)
+    try:
+        return calculate_ride_estimate(data)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Could not calculate ride estimate"
+        ) from exc
 
 
 @router.post("/", response_model=RideResponse, status_code=201)
@@ -49,7 +80,13 @@ async def create_ride(
             detail="Only passengers can book rides"
         )
 
-    estimate = calculate_ride_estimate(data)
+    try:
+        estimate = calculate_ride_estimate(data)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Ride estimation failed"
+        ) from exc
 
     ride = Ride(
         passenger_id=current_user.id,
@@ -62,22 +99,53 @@ async def create_ride(
         distance_km=estimate["distance_km"],
         estimated_duration_min=estimate["estimated_duration_min"],
         estimated_fare=estimate["estimated_fare"],
-        status=RideStatus.REQUESTED
+        status=RideStatus.SEARCHING
     )
 
-    db.add(ride)
-    db.commit()
-    db.refresh(ride)
+    # Try to find the nearest available driver.
+    matched_driver = None
 
-    # Publish ride booking event to Kafka
+    try:
+        matched_driver = match_nearest_driver(
+            pickup_latitude=data.pickup_latitude,
+            pickup_longitude=data.pickup_longitude,
+            radius_km=5
+        )
+    except Exception as exc:
+        # Booking should still work if Redis matching is unavailable.
+        print(f"Driver matching failed: {exc}")
+
+    if matched_driver:
+        ride.driver_id = matched_driver["driver_id"]
+        ride.status = RideStatus.DRIVER_ASSIGNED
+
+    try:
+        db.add(ride)
+        db.commit()
+        db.refresh(ride)
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not create ride"
+        ) from exc
+
     try:
         await publish_ride_event(
             event_type="ride_booked",
             ride_id=ride.id,
             passenger_id=current_user.id
         )
+
+        if ride.driver_id is not None:
+            await publish_ride_event(
+                event_type="ride_driver_assigned",
+                ride_id=ride.id,
+                passenger_id=current_user.id
+            )
+
     except Exception as exc:
-        print(f"Kafka booking event failed: {exc}")
+        print(f"Kafka ride event failed: {exc}")
 
     return ride
 
@@ -156,7 +224,6 @@ async def cancel_ride(
     db.commit()
     db.refresh(ride)
 
-    # Publish ride cancellation event to Kafka
     try:
         await publish_ride_event(
             event_type="ride_cancelled",

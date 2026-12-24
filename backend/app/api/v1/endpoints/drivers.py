@@ -216,3 +216,73 @@ def accept_ride(
         "driver_id": current_user.id,
         "status": ride.status
     }
+
+@router.post("/rides/{ride_id}/complete")
+async def complete_ride(
+    ride_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    require_driver(current_user)
+
+    ride = (
+        db.query(Ride)
+        .filter(Ride.id == ride_id)
+        .with_for_update()
+        .first()
+    )
+
+    if not ride:
+        raise HTTPException(
+            status_code=404,
+            detail="Ride not found"
+        )
+
+    if ride.driver_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="This ride is not assigned to you"
+        )
+
+    if ride.status != RideStatus.DRIVER_ASSIGNED:
+        raise HTTPException(
+            status_code=409,
+            detail="Only an assigned ride can be completed"
+        )
+
+    ride.status = RideStatus.COMPLETED
+
+    try:
+        db.commit()
+        db.refresh(ride)
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not complete ride"
+        ) from exc
+
+    try:
+        await publish_ride_event(
+            event_type="ride_completed",
+            ride_id=ride.id,
+            passenger_id=ride.passenger_id
+        )
+    except Exception as exc:
+        print(f"Kafka completion event failed: {exc}")
+
+    await manager.broadcast(
+        ride.id,
+        {
+            "event": "ride_completed",
+            "ride_id": ride.id,
+            "status": ride.status.value
+        }
+    )
+
+    return {
+        "message": "Ride completed successfully",
+        "ride_id": ride.id,
+        "status": ride.status
+    }
+
