@@ -4,7 +4,7 @@ from app.api.v1.endpoints import auth, users, rides, ai, drivers
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
-
+from app.core.config import settings
 from app.api.v1.endpoints import tracking
 from app.api.v1.endpoints import (
     auth,
@@ -81,8 +81,9 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173"
+        origin.strip()
+        for origin in settings.CORS_ORIGINS.split(",")
+        if origin.strip()
     ],
     allow_credentials=True,
     allow_methods=["*"],

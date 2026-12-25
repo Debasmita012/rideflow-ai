@@ -11,15 +11,24 @@ from app.models.user import User
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: Session = Depends(get_db)
 ):
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
     token = credentials.credentials
 
+    # Keep your existing JWT decoding,
+    # user lookup and validation logic below.
     try:
         payload = jwt.decode(
             token,

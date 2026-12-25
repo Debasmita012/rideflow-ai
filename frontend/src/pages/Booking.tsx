@@ -2,25 +2,43 @@
 import { useState } from "react";
 import api from "../services/api";
 
+interface Fare {
+  distance_km: number;
+  estimated_duration_min: number;
+  estimated_fare: number;
+}
+
+interface Ride {
+  id: number;
+  status: string;
+  driver_id: number | null;
+  pickup_address: string;
+  destination_address: string;
+  estimated_fare: number;
+  distance_km: number;
+  estimated_duration_min: number;
+}
+
 export default function Booking() {
   const [pickup, setPickup] = useState("");
   const [destination, setDestination] = useState("");
 
-  const [fare, setFare] = useState<any>(null);
-  const [ride, setRide] = useState<any>(null);
+  const [fare, setFare] = useState<Fare | null>(null);
+  const [ride, setRide] = useState<Ride | null>(null);
   const [message, setMessage] = useState("");
-  const [loading, setLoading] = useState(false);
 
-  // Temporary coordinates for the prototype.
-  // These will be replaced with map-selected coordinates.
+  const [estimating, setEstimating] = useState(false);
+  const [booking, setBooking] = useState(false);
+
+  // Temporary Kolkata coordinates for the prototype.
   const pickupCoords = {
     lat: 22.5726,
-    lon: 88.3639
+    lon: 88.3639,
   };
 
   const destinationCoords = {
     lat: 22.5867,
-    lon: 88.4172
+    lon: 88.4172,
   };
 
   const getPayload = () => ({
@@ -29,48 +47,64 @@ export default function Booking() {
     pickup_latitude: pickupCoords.lat,
     pickup_longitude: pickupCoords.lon,
     destination_latitude: destinationCoords.lat,
-    destination_longitude: destinationCoords.lon
+    destination_longitude: destinationCoords.lon,
   });
 
   const estimateFare = async () => {
     if (!pickup.trim() || !destination.trim()) {
-      setMessage("Enter pickup and destination");
+      setMessage("Please enter both pickup and destination.");
       return;
     }
 
     try {
-      setLoading(true);
+      setEstimating(true);
       setMessage("");
+      setFare(null);
+      setRide(null);
 
-      const response = await api.post(
+      const response = await api.post<Fare>(
         "/api/v1/rides/fare",
         getPayload()
       );
 
       setFare(response.data);
+      setMessage("Fare estimated successfully.");
     } catch (error: any) {
-      setMessage(error.response?.data?.detail || "Fare calculation failed");
+      console.error("Fare estimation error:", error.response?.data || error);
+      setMessage(
+        error.response?.data?.detail || "Fare calculation failed."
+      );
     } finally {
-      setLoading(false);
+      setEstimating(false);
     }
   };
 
   const bookRide = async () => {
+    if (!fare) {
+      setMessage("Please calculate the fare first.");
+      return;
+    }
+
     try {
-      setLoading(true);
+      setBooking(true);
       setMessage("");
 
-      const response = await api.post(
+      const response = await api.post<Ride>(
         "/api/v1/rides/",
         getPayload()
       );
 
+      console.log("Booking response:", response.data);
+
       setRide(response.data);
-      setMessage("Ride booked successfully!");
+      setMessage("Your ride booking request was successful!");
     } catch (error: any) {
-      setMessage(error.response?.data?.detail || "Booking failed");
+      console.error("Booking error:", error.response?.data || error);
+      setMessage(
+        error.response?.data?.detail || "Booking failed. Please try again."
+      );
     } finally {
-      setLoading(false);
+      setBooking(false);
     }
   };
 
@@ -84,18 +118,28 @@ export default function Booking() {
         <input
           placeholder="Enter pickup location"
           value={pickup}
-          onChange={(e) => setPickup(e.target.value)}
+          onChange={(e) => {
+            setPickup(e.target.value);
+            setFare(null);
+            setRide(null);
+            setMessage("");
+          }}
         />
 
         <label>Destination</label>
         <input
           placeholder="Enter destination"
           value={destination}
-          onChange={(e) => setDestination(e.target.value)}
+          onChange={(e) => {
+            setDestination(e.target.value);
+            setFare(null);
+            setRide(null);
+            setMessage("");
+          }}
         />
 
-        <button onClick={estimateFare} disabled={loading}>
-          {loading ? "Calculating..." : "Calculate fare"}
+        <button onClick={estimateFare} disabled={estimating || booking}>
+          {estimating ? "Calculating fare..." : "Calculate fare"}
         </button>
 
         {fare && (
@@ -105,17 +149,24 @@ export default function Booking() {
             <p>Distance: {fare.distance_km} km</p>
             <p>Duration: {fare.estimated_duration_min} minutes</p>
 
-            <button onClick={bookRide} disabled={loading}>
-              Confirm Booking
+            <button onClick={bookRide} disabled={booking || estimating}>
+              {booking ? "Booking your ride..." : "Confirm Booking"}
             </button>
           </div>
         )}
 
         {ride && (
           <div className="fare-box">
-            <h3>Booking Confirmed</h3>
-            <p>Ride ID: {ride.id}</p>
-            <p>Status: {ride.status}</p>
+            <h2>Booking Details</h2>
+            <p><strong>Ride ID:</strong> {ride.id}</p>
+            <p><strong>Status:</strong> {ride.status}</p>
+            <p><strong>Pickup:</strong> {ride.pickup_address}</p>
+            <p><strong>Destination:</strong> {ride.destination_address}</p>
+            <p><strong>Fare:</strong> ₹{ride.estimated_fare}</p>
+            <p>
+              <strong>Driver ID:</strong>{" "}
+              {ride.driver_id ?? "Waiting for driver assignment"}
+            </p>
           </div>
         )}
 

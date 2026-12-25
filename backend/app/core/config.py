@@ -10,6 +10,15 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
+    # Kafka configuration
+    KAFKA_BOOTSTRAP_SERVERS: str = "localhost:19092"
+
+    # Comma-separated frontend origins
+    CORS_ORIGINS: str = (
+        "http://localhost:5173,"
+        "http://127.0.0.1:5173"
+    )
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore"
