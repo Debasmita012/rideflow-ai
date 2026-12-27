@@ -6,6 +6,9 @@ from app.schemas.user import UserRegister
 from app.core.security import hash_password, verify_password
 
 
+VALID_VEHICLE_TYPES = {"go", "comfort", "xl", "premium"}
+
+
 def register_user(db: Session, user_data: UserRegister) -> User:
     existing_user = db.query(User).filter(
         User.email == user_data.email
@@ -14,15 +17,28 @@ def register_user(db: Session, user_data: UserRegister) -> User:
     if existing_user:
         raise ValueError("Email is already registered")
 
-    # Public registration must never create admin accounts.
     if user_data.role == UserRole.ADMIN:
         raise ValueError("Admin registration is not allowed")
+
+    if user_data.role == UserRole.DRIVER:
+        if user_data.vehicle_type not in VALID_VEHICLE_TYPES:
+            raise ValueError(
+                "Drivers must select a valid vehicle category"
+            )
+        vehicle_type = user_data.vehicle_type
+    else:
+        if user_data.vehicle_type is not None:
+            raise ValueError(
+                "Passengers cannot register with a driver vehicle"
+            )
+        vehicle_type = None
 
     user = User(
         full_name=user_data.full_name.strip(),
         email=str(user_data.email).lower(),
         hashed_password=hash_password(user_data.password),
         role=user_data.role,
+        vehicle_type=vehicle_type,
         is_active=True
     )
 

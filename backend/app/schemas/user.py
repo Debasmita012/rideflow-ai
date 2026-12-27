@@ -1,7 +1,12 @@
 
+from typing import Literal
+
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
 from app.models.user import UserRole
+
+
+VehicleType = Literal["go", "comfort", "xl", "premium"]
 
 
 class UserRegister(BaseModel):
@@ -9,6 +14,7 @@ class UserRegister(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     role: UserRole = UserRole.PASSENGER
+    vehicle_type: VehicleType | None = None
 
 
 class UserLogin(BaseModel):
@@ -22,6 +28,7 @@ class UserResponse(BaseModel):
     email: EmailStr
     role: UserRole
     is_active: bool
+    vehicle_type: VehicleType | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

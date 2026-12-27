@@ -43,6 +43,14 @@ class Ride(Base):
     destination_latitude = Column(Float, nullable=False)
     destination_longitude = Column(Float, nullable=False)
 
+    # Selected vehicle category
+    vehicle_type = Column(
+        String(20),
+        nullable=False,
+        default="go",
+        server_default="go"
+    )
+
     distance_km = Column(Float, nullable=False)
     estimated_duration_min = Column(Integer, nullable=False)
     estimated_fare = Column(Float, nullable=False)

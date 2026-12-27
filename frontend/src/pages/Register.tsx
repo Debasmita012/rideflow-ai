@@ -2,12 +2,15 @@
 import { useState } from "react";
 import api from "../services/api";
 
+type VehicleType = "go" | "comfort" | "xl" | "premium";
+
 export default function Register() {
   const [form, setForm] = useState({
     full_name: "",
     email: "",
     password: "",
     role: "passenger",
+    vehicle_type: "" as VehicleType | "",
   });
 
   const [message, setMessage] = useState("");
@@ -16,7 +19,15 @@ export default function Register() {
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
   ) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+
+    setForm((previous) => ({
+      ...previous,
+      [name]: value,
+      ...(name === "role" && value === "passenger"
+        ? { vehicle_type: "" }
+        : {}),
+    }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -24,9 +35,33 @@ export default function Register() {
     setLoading(true);
     setMessage("");
 
+    if (form.role === "driver" && !form.vehicle_type) {
+      setMessage("Please select your vehicle category.");
+      setLoading(false);
+      return;
+    }
+
+    const payload = {
+      full_name: form.full_name,
+      email: form.email,
+      password: form.password,
+      role: form.role,
+      ...(form.role === "driver"
+        ? { vehicle_type: form.vehicle_type }
+        : {}),
+    };
+
     try {
-      await api.post("/api/v1/auth/register", form);
+      await api.post("/api/v1/auth/register", payload);
       setMessage("Registration successful. You can now log in.");
+
+      setForm({
+        full_name: "",
+        email: "",
+        password: "",
+        role: "passenger",
+        vehicle_type: "",
+      });
     } catch (error: any) {
       setMessage(
         error.response?.data?.detail || "Registration failed"
@@ -69,6 +104,7 @@ export default function Register() {
           required
         />
 
+        <label>Account type</label>
         <select
           name="role"
           value={form.role}
@@ -77,6 +113,24 @@ export default function Register() {
           <option value="passenger">Passenger</option>
           <option value="driver">Driver</option>
         </select>
+
+        {form.role === "driver" && (
+          <>
+            <label>Your vehicle category</label>
+            <select
+              name="vehicle_type"
+              value={form.vehicle_type}
+              onChange={handleChange}
+              required
+            >
+              <option value="">Select your vehicle</option>
+              <option value="go">RideFlow Go – 4 seats</option>
+              <option value="comfort">RideFlow Comfort – 4 seats</option>
+              <option value="xl">RideFlow XL – 6 seats</option>
+              <option value="premium">RideFlow Premium – 4 seats</option>
+            </select>
+          </>
+        )}
 
         <button type="submit" disabled={loading}>
           {loading ? "Creating account..." : "Register"}

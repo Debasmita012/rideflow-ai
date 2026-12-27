@@ -44,6 +44,12 @@ class User(Base):
         nullable=False
     )
 
+    # Used for driver accounts. Passenger accounts can keep this NULL.
+    vehicle_type: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True
+    )
+
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         default=True
