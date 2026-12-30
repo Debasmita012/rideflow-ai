@@ -7,7 +7,7 @@ from app.db.database import get_db
 from app.models.user import User, UserRole
 from app.models.ride import Ride, RideStatus
 from app.api.v1.endpoints.users import get_current_user
-
+from app.events.producer import publish_ride_event
 from app.services.driver_service import (
     set_driver_online,
     set_driver_offline,
@@ -169,6 +169,7 @@ def nearby_drivers(
         ) from exc
 
 
+
 @router.post("/rides/{ride_id}/accept")
 def accept_ride(
     ride_id: int,
@@ -199,6 +200,16 @@ def accept_ride(
             detail="This ride is no longer available"
         )
 
+    # Verify driver vehicle compatibility.
+    if current_user.vehicle_type != ride.vehicle_type:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"Incompatible vehicle. "
+                f"This ride requires {ride.vehicle_type}."
+            )
+        )
+
     ride.driver_id = current_user.id
     ride.status = RideStatus.DRIVER_ASSIGNED
 
@@ -214,8 +225,10 @@ def accept_ride(
         "message": "Ride accepted successfully",
         "ride_id": ride.id,
         "driver_id": current_user.id,
-        "status": ride.status
+        "vehicle_type": ride.vehicle_type,
+        "status": ride.status.value
     }
+
 
 @router.post("/rides/{ride_id}/complete")
 async def complete_ride(

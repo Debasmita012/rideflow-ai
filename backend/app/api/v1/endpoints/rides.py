@@ -3,7 +3,7 @@ from math import ceil
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-
+from app.schemas.ride import RideCreate, RideResponse, FareResponse
 from app.events.producer import publish_ride_event
 from app.db.database import get_db
 from app.models.ride import Ride, RideStatus
@@ -18,37 +18,36 @@ from app.api.v1.endpoints.users import get_current_user
 router = APIRouter(prefix="/rides", tags=["Rides"])
 
 
+
 def calculate_ride_estimate(data: RideCreate):
     estimate = calculate_fare(
         data.pickup_latitude,
         data.pickup_longitude,
         data.destination_latitude,
-        data.destination_longitude
+        data.destination_longitude,
+        vehicle_type=data.vehicle_type,
     )
 
-    # Use the trained XGBoost model for the trip duration.
+    # AI-predicted duration.
     predicted_duration = ceil(
         predict_trip_duration(estimate["distance_km"])
     )
 
-    # Adjust the time-based fare component using the AI duration.
-    duration_difference = (
-        predicted_duration - estimate["estimated_duration_min"]
+    # Recalculate fare using the AI duration and selected vehicle.
+    final_estimate = calculate_fare(
+        data.pickup_latitude,
+        data.pickup_longitude,
+        data.destination_latitude,
+        data.destination_longitude,
+        vehicle_type=data.vehicle_type,
+        duration_override=predicted_duration,
     )
 
-    adjusted_fare = max(
-        50.0,
-        estimate["estimated_fare"] + duration_difference * 1.5
-    )
-
-    return {
-        "distance_km": estimate["distance_km"],
-        "estimated_duration_min": predicted_duration,
-        "estimated_fare": round(adjusted_fare, 2)
-    }
+    return final_estimate
 
 
-@router.post("/fare")
+
+@router.post("/fare", response_model=FareResponse)
 def estimate_fare(
     data: RideCreate,
     current_user: User = Depends(get_current_user)
@@ -96,6 +95,7 @@ async def create_ride(
         pickup_longitude=data.pickup_longitude,
         destination_latitude=data.destination_latitude,
         destination_longitude=data.destination_longitude,
+        vehicle_type=data.vehicle_type,
         distance_km=estimate["distance_km"],
         estimated_duration_min=estimate["estimated_duration_min"],
         estimated_fare=estimate["estimated_fare"],
@@ -107,10 +107,12 @@ async def create_ride(
 
     try:
         matched_driver = match_nearest_driver(
-            pickup_latitude=data.pickup_latitude,
-            pickup_longitude=data.pickup_longitude,
-            radius_km=5
-        )
+        db=db,
+        pickup_latitude=data.pickup_latitude,
+        pickup_longitude=data.pickup_longitude,
+        vehicle_type=data.vehicle_type,
+        radius_km=5,
+     )
     except Exception as exc:
         # Booking should still work if Redis matching is unavailable.
         print(f"Driver matching failed: {exc}")
