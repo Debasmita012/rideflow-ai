@@ -9,12 +9,15 @@ import enum
 from app.db.database import Base
 
 
+
 class RideStatus(str, enum.Enum):
     REQUESTED = "requested"
     SEARCHING = "searching"
     DRIVER_ASSIGNED = "driver_assigned"
+    IN_PROGRESS = "in_progress"
     CANCELLED = "cancelled"
     COMPLETED = "completed"
+
 
 
 class Ride(Base):

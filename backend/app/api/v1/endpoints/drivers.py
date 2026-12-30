@@ -169,6 +169,46 @@ def nearby_drivers(
         ) from exc
 
 
+@router.get("/requests")
+def get_driver_requests(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    require_driver(current_user)
+
+    # Show only unassigned rides matching this driver's vehicle.
+    rides = (
+        db.query(Ride)
+        .filter(
+            Ride.driver_id.is_(None),
+            Ride.status.in_([
+                RideStatus.REQUESTED,
+                RideStatus.SEARCHING
+            ]),
+            Ride.vehicle_type == current_user.vehicle_type
+        )
+        .order_by(Ride.created_at.desc())
+        .limit(20)
+        .all()
+    )
+
+    return {
+        "count": len(rides),
+        "requests": [
+            {
+                "id": ride.id,
+                "pickup_address": ride.pickup_address,
+                "destination_address": ride.destination_address,
+                "vehicle_type": ride.vehicle_type,
+                "distance_km": ride.distance_km,
+                "estimated_duration_min": ride.estimated_duration_min,
+                "estimated_fare": ride.estimated_fare,
+                "status": ride.status.value
+            }
+            for ride in rides
+        ]
+    }
+
 
 @router.post("/rides/{ride_id}/accept")
 def accept_ride(

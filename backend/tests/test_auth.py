@@ -49,7 +49,7 @@ def test_registration():
             "role": "passenger"
         }
     )
-
+   
     assert response.status_code == 201
     assert response.json()["email"] == "passenger_test@example.com"
 

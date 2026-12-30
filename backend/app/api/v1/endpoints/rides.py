@@ -3,20 +3,18 @@ from math import ceil
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+
 from app.schemas.ride import RideCreate, RideResponse, FareResponse
 from app.events.producer import publish_ride_event
 from app.db.database import get_db
 from app.models.ride import Ride, RideStatus
 from app.models.user import User, UserRole
-from app.schemas.ride import RideCreate, RideResponse
 from app.services.fare_service import calculate_fare
-from app.services.matching_service import match_nearest_driver
 from app.ai.predict_eta import predict_trip_duration
 from app.api.v1.endpoints.users import get_current_user
 
 
 router = APIRouter(prefix="/rides", tags=["Rides"])
-
 
 
 def calculate_ride_estimate(data: RideCreate):
@@ -28,12 +26,10 @@ def calculate_ride_estimate(data: RideCreate):
         vehicle_type=data.vehicle_type,
     )
 
-    # AI-predicted duration.
     predicted_duration = ceil(
         predict_trip_duration(estimate["distance_km"])
     )
 
-    # Recalculate fare using the AI duration and selected vehicle.
     final_estimate = calculate_fare(
         data.pickup_latitude,
         data.pickup_longitude,
@@ -44,7 +40,6 @@ def calculate_ride_estimate(data: RideCreate):
     )
 
     return final_estimate
-
 
 
 @router.post("/fare", response_model=FareResponse)
@@ -87,8 +82,10 @@ async def create_ride(
             detail="Ride estimation failed"
         ) from exc
 
+    # Create the ride without assigning a driver.
     ride = Ride(
         passenger_id=current_user.id,
+        driver_id=None,
         pickup_address=data.pickup_address,
         destination_address=data.destination_address,
         pickup_latitude=data.pickup_latitude,
@@ -102,29 +99,11 @@ async def create_ride(
         status=RideStatus.SEARCHING
     )
 
-    # Try to find the nearest available driver.
-    matched_driver = None
-
-    try:
-        matched_driver = match_nearest_driver(
-        db=db,
-        pickup_latitude=data.pickup_latitude,
-        pickup_longitude=data.pickup_longitude,
-        vehicle_type=data.vehicle_type,
-        radius_km=5,
-     )
-    except Exception as exc:
-        # Booking should still work if Redis matching is unavailable.
-        print(f"Driver matching failed: {exc}")
-
-    if matched_driver:
-        ride.driver_id = matched_driver["driver_id"]
-        ride.status = RideStatus.DRIVER_ASSIGNED
-
     try:
         db.add(ride)
         db.commit()
         db.refresh(ride)
+
     except Exception as exc:
         db.rollback()
         raise HTTPException(
@@ -132,20 +111,13 @@ async def create_ride(
             detail="Could not create ride"
         ) from exc
 
+    # Publish ride booking event.
     try:
         await publish_ride_event(
             event_type="ride_booked",
             ride_id=ride.id,
             passenger_id=current_user.id
         )
-
-        if ride.driver_id is not None:
-            await publish_ride_event(
-                event_type="ride_driver_assigned",
-                ride_id=ride.id,
-                passenger_id=current_user.id
-            )
-
     except Exception as exc:
         print(f"Kafka ride event failed: {exc}")
 
@@ -198,7 +170,12 @@ async def cancel_ride(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    ride = db.query(Ride).filter(Ride.id == ride_id).first()
+    ride = (
+        db.query(Ride)
+        .filter(Ride.id == ride_id)
+        .with_for_update()
+        .first()
+    )
 
     if not ride:
         raise HTTPException(
@@ -223,8 +200,15 @@ async def cancel_ride(
 
     ride.status = RideStatus.CANCELLED
 
-    db.commit()
-    db.refresh(ride)
+    try:
+        db.commit()
+        db.refresh(ride)
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not cancel ride"
+        ) from exc
 
     try:
         await publish_ride_event(
