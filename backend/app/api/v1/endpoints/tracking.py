@@ -8,6 +8,7 @@ from app.db.database import SessionLocal
 from app.models.ride import Ride
 from app.models.user import User, UserRole
 from app.realtime.manager import manager
+from app.services.driver_service import get_driver_location
 
 
 router = APIRouter(tags=["Live Tracking"])
@@ -59,14 +60,36 @@ async def ride_tracking(
 
         await manager.connect(ride_id, websocket)
 
+        driver_info = None
+        if ride.driver_id is not None:
+            driver = db.query(User).filter(User.id == ride.driver_id).first()
+            if driver:
+                driver_info = {
+                    "driver_id": driver.id,
+                    "driver_name": driver.full_name,
+                    "vehicle_type": driver.vehicle_type,
+                }
+            try:
+                coords = get_driver_location(ride.driver_id)
+                if coords is not None and driver_info is not None:
+                    driver_info["latitude"] = coords[0]
+                    driver_info["longitude"] = coords[1]
+            except Exception:
+                pass
+
         await websocket.send_json({
             "event": "tracking_connected",
-            "ride_id": ride_id
+            "ride_id": ride_id,
+            "status": ride.status.value if hasattr(ride.status, "value") else str(ride.status),
+            "driver_id": ride.driver_id,
+            **(driver_info or {}),
         })
 
         while True:
             # Keep the connection alive.
-            await websocket.receive_text()
+            message = await websocket.receive_text()
+            if message == "ping":
+                await websocket.send_json({"event": "pong"})
 
     except WebSocketDisconnect:
         await manager.disconnect(ride_id, websocket)

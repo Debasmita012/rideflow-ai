@@ -1,5 +1,6 @@
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
@@ -8,8 +9,13 @@ from app.models.user import User, UserRole
 from app.models.ride import Ride, RideStatus
 from app.models.payment import Payment, PaymentStatus
 from app.api.v1.endpoints.users import get_current_user
+from app.services.driver_service import count_online_drivers
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
+
+
+class UserStatusUpdate(BaseModel):
+    is_active: bool
 
 
 def require_admin(
@@ -38,6 +44,11 @@ def dashboard(
         User.role == UserRole.DRIVER
     ).count()
 
+    try:
+        online_drivers = count_online_drivers()
+    except Exception:
+        online_drivers = 0
+
     total_rides = db.query(Ride).count()
 
     completed_rides = db.query(Ride).filter(
@@ -52,9 +63,19 @@ def dashboard(
         Ride.status.in_([
             RideStatus.REQUESTED,
             RideStatus.SEARCHING,
-            RideStatus.DRIVER_ASSIGNED
+            RideStatus.DRIVER_ASSIGNED,
+            RideStatus.IN_PROGRESS
         ])
     ).count()
+
+    vehicle_rows = (
+        db.query(Ride.vehicle_type, func.count(Ride.id))
+        .group_by(Ride.vehicle_type)
+        .all()
+    )
+    vehicle_distribution = {
+        vehicle: count for vehicle, count in vehicle_rows
+    }
 
     successful_payments = db.query(Payment).filter(
         Payment.status == PaymentStatus.SUCCESS
@@ -70,13 +91,15 @@ def dashboard(
         "users": {
             "total": total_users,
             "passengers": total_passengers,
-            "drivers": total_drivers
+            "drivers": total_drivers,
+            "online_drivers": online_drivers
         },
         "rides": {
             "total": total_rides,
             "active": active_rides,
             "completed": completed_rides,
-            "cancelled": cancelled_rides
+            "cancelled": cancelled_rides,
+            "by_vehicle": vehicle_distribution
         },
         "payments": {
             "successful_transactions": successful_payments,
@@ -100,10 +123,44 @@ def list_users(
             "full_name": user.full_name,
             "email": user.email,
             "role": user.role,
-            "is_active": user.is_active
+            "vehicle_type": user.vehicle_type,
+            "is_active": user.is_active,
+            "created_at": user.created_at
         }
         for user in users
     ]
+
+
+@router.patch("/users/{user_id}/status")
+def update_user_status(
+    user_id: int,
+    payload: UserStatusUpdate,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin)
+):
+    if user_id == admin.id:
+        raise HTTPException(
+            status_code=400,
+            detail="You cannot deactivate your own admin account"
+        )
+
+    user = db.query(User).filter(User.id == user_id).first()
+
+    if not user:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found"
+        )
+
+    user.is_active = payload.is_active
+    db.commit()
+    db.refresh(user)
+
+    return {
+        "id": user.id,
+        "full_name": user.full_name,
+        "is_active": user.is_active
+    }
 
 
 @router.get("/rides")
@@ -122,6 +179,9 @@ def list_rides(
             "driver_id": ride.driver_id,
             "pickup": ride.pickup_address,
             "destination": ride.destination_address,
+            "vehicle_type": ride.vehicle_type,
+            "distance_km": ride.distance_km,
+            "estimated_duration_min": ride.estimated_duration_min,
             "fare": ride.estimated_fare,
             "status": ride.status,
             "created_at": ride.created_at
@@ -147,7 +207,8 @@ def list_payments(
             "amount": payment.amount,
             "method": payment.method,
             "status": payment.status,
-            "transaction_reference": payment.transaction_reference
+            "transaction_reference": payment.transaction_reference,
+            "created_at": payment.created_at
         }
         for payment in payments
     ]

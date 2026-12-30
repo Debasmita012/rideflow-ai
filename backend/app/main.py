@@ -1,11 +1,9 @@
 
 from contextlib import asynccontextmanager
-from app.api.v1.endpoints import auth, users, rides, ai, drivers
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from app.core.config import settings
-from app.api.v1.endpoints import tracking
 from app.api.v1.endpoints import (
     auth,
     users,
@@ -14,13 +12,52 @@ from app.api.v1.endpoints import (
     drivers,
     tracking,
     payments,
-    admin
+    admin,
+    safety
 )
 from app.db.database import engine, Base, SessionLocal
 from app.db.redis import check_redis
 from app.events.producer import start_producer, stop_producer
 from app.models import User, UserRole
 from app import models
+
+
+def _init_sentry():
+    """Initialize Sentry error monitoring when SENTRY_DSN is configured."""
+    if not settings.SENTRY_DSN:
+        return
+
+    try:
+        import sentry_sdk
+
+        sentry_sdk.init(
+            dsn=settings.SENTRY_DSN,
+            environment=settings.SENTRY_ENVIRONMENT,
+            traces_sample_rate=settings.SENTRY_TRACES_SAMPLE_RATE,
+            send_default_pii=False,
+        )
+        print("Sentry monitoring initialized!")
+    except Exception as exc:
+        print(f"Sentry initialization skipped: {exc}")
+
+
+_init_sentry()
+
+
+def _ensure_postgres_enums():
+    """Ensure new enum values (e.g. IN_PROGRESS) exist on existing Postgres DBs."""
+    if engine.dialect.name != "postgresql":
+        return
+
+    try:
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            conn.execute(
+                text(
+                    "ALTER TYPE ridestatus ADD VALUE IF NOT EXISTS 'IN_PROGRESS'"
+                )
+            )
+    except Exception as exc:
+        print(f"Enum migration check skipped: {exc}")
 
 
 # -----------------------------------------
@@ -34,6 +71,7 @@ async def lifespan(app: FastAPI):
     print("Initializing database...")
 
     Base.metadata.create_all(bind=engine)
+    _ensure_postgres_enums()
 
     print("Database initialized successfully!")
 
@@ -124,6 +162,10 @@ app.include_router(
 
 app.include_router(
     admin.router,
+    prefix="/api/v1"
+)
+app.include_router(
+    safety.router,
     prefix="/api/v1"
 )
 app.include_router(tracking.router)

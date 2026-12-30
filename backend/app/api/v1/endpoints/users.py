@@ -86,5 +86,6 @@ def get_my_profile(
         "full_name": current_user.full_name,
         "email": current_user.email,
         "role": current_user.role,
+        "vehicle_type": current_user.vehicle_type,
         "is_active": current_user.is_active
     }

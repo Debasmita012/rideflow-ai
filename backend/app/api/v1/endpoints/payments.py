@@ -41,6 +41,10 @@ def process_payment(
         ) from exc
 
 
+from app.models.payment import Payment
+from app.models.ride import Ride
+
+
 @router.get("/my-payments", response_model=list[PaymentResponse])
 def my_payments(
     db: Session = Depends(get_db),
@@ -53,3 +57,30 @@ def my_payments(
         )
 
     return get_passenger_payments(db, current_user.id)
+
+
+@router.get("/ride/{ride_id}", response_model=PaymentResponse | None)
+def get_payment_for_ride(
+    ride_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    ride = db.query(Ride).filter(Ride.id == ride_id).first()
+
+    if not ride:
+        raise HTTPException(
+            status_code=404,
+            detail="Ride not found"
+        )
+
+    if (
+        ride.passenger_id != current_user.id
+        and ride.driver_id != current_user.id
+        and current_user.role != UserRole.ADMIN
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Not authorized to view this payment"
+        )
+
+    return db.query(Payment).filter(Payment.ride_id == ride_id).first()

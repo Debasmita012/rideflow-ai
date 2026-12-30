@@ -74,6 +74,41 @@ def set_driver_offline(driver_id: int):
     return True
 
 
+def is_driver_online(driver_id: int) -> bool:
+    driver_key = str(driver_id)
+
+    online = bool(
+        redis_client.sismember(DRIVER_ONLINE_KEY, driver_key)
+    )
+    heartbeat = bool(
+        redis_client.exists(f"rideflow:driver:{driver_key}:last_seen")
+    )
+
+    return online and heartbeat
+
+
+def get_driver_location(driver_id: int) -> tuple[float, float] | None:
+    driver_key = str(driver_id)
+    positions = redis_client.geopos(DRIVER_GEO_KEY, driver_key)
+
+    if not positions or positions[0] is None:
+        return None
+
+    longitude, latitude = positions[0]
+    return float(latitude), float(longitude)
+
+
+def count_online_drivers() -> int:
+    members = redis_client.smembers(DRIVER_ONLINE_KEY)
+    count = 0
+
+    for driver_id in members:
+        if redis_client.exists(f"rideflow:driver:{driver_id}:last_seen"):
+            count += 1
+
+    return count
+
+
 def find_nearby_drivers(
     latitude: float,
     longitude: float,

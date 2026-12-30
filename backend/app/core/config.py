@@ -19,6 +19,11 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173"
     )
 
+    # Optional Sentry monitoring
+    SENTRY_DSN: str = ""
+    SENTRY_ENVIRONMENT: str = "development"
+    SENTRY_TRACES_SAMPLE_RATE: float = 0.2
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore"

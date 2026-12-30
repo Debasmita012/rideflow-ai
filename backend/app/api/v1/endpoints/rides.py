@@ -6,10 +6,12 @@ from sqlalchemy.orm import Session
 
 from app.schemas.ride import RideCreate, RideResponse, FareResponse
 from app.events.producer import publish_ride_event
+from app.realtime.manager import manager
 from app.db.database import get_db
 from app.models.ride import Ride, RideStatus
 from app.models.user import User, UserRole
 from app.services.fare_service import calculate_fare
+from app.services.demand_service import predict_demand
 from app.ai.predict_eta import predict_trip_duration
 from app.api.v1.endpoints.users import get_current_user
 
@@ -17,7 +19,33 @@ from app.api.v1.endpoints.users import get_current_user
 router = APIRouter(prefix="/rides", tags=["Rides"])
 
 
-def calculate_ride_estimate(data: RideCreate):
+def _serialize_ride(db: Session, ride: Ride) -> dict:
+    driver = None
+    if ride.driver_id is not None:
+        driver = db.query(User).filter(User.id == ride.driver_id).first()
+
+    return {
+        "id": ride.id,
+        "passenger_id": ride.passenger_id,
+        "driver_id": ride.driver_id,
+        "driver_name": driver.full_name if driver else None,
+        "driver_vehicle_type": driver.vehicle_type if driver else None,
+        "pickup_address": ride.pickup_address,
+        "destination_address": ride.destination_address,
+        "pickup_latitude": ride.pickup_latitude,
+        "pickup_longitude": ride.pickup_longitude,
+        "destination_latitude": ride.destination_latitude,
+        "destination_longitude": ride.destination_longitude,
+        "vehicle_type": ride.vehicle_type,
+        "distance_km": ride.distance_km,
+        "estimated_duration_min": ride.estimated_duration_min,
+        "estimated_fare": ride.estimated_fare,
+        "status": ride.status.value if hasattr(ride.status, "value") else str(ride.status),
+        "created_at": ride.created_at,
+    }
+
+
+def calculate_ride_estimate(data: RideCreate, db: Session | None = None):
     estimate = calculate_fare(
         data.pickup_latitude,
         data.pickup_longitude,
@@ -39,12 +67,30 @@ def calculate_ride_estimate(data: RideCreate):
         duration_override=predicted_duration,
     )
 
+    base_fare = final_estimate["estimated_fare"]
+    surge_multiplier = 1.0
+    demand_level = "Normal"
+    surge_reason = "Standard off-peak pricing"
+
+    if db is not None:
+        demand = predict_demand(db)
+        surge_multiplier = demand["surge_multiplier"]
+        demand_level = demand["demand_level"]
+        surge_reason = demand["reason"]
+
+    final_estimate["base_fare"] = base_fare
+    final_estimate["estimated_fare"] = round(base_fare * surge_multiplier, 2)
+    final_estimate["surge_multiplier"] = surge_multiplier
+    final_estimate["demand_level"] = demand_level
+    final_estimate["surge_reason"] = surge_reason
+
     return final_estimate
 
 
 @router.post("/fare", response_model=FareResponse)
 def estimate_fare(
     data: RideCreate,
+    db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     if current_user.role != UserRole.PASSENGER:
@@ -54,7 +100,7 @@ def estimate_fare(
         )
 
     try:
-        return calculate_ride_estimate(data)
+        return calculate_ride_estimate(data, db=db)
     except Exception as exc:
         raise HTTPException(
             status_code=500,
@@ -75,7 +121,7 @@ async def create_ride(
         )
 
     try:
-        estimate = calculate_ride_estimate(data)
+        estimate = calculate_ride_estimate(data, db=db)
     except Exception as exc:
         raise HTTPException(
             status_code=500,
@@ -121,7 +167,7 @@ async def create_ride(
     except Exception as exc:
         print(f"Kafka ride event failed: {exc}")
 
-    return ride
+    return _serialize_ride(db, ride)
 
 
 @router.get("/", response_model=list[RideResponse])
@@ -129,12 +175,22 @@ def get_my_rides(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    return (
-        db.query(Ride)
-        .filter(Ride.passenger_id == current_user.id)
-        .order_by(Ride.created_at.desc())
-        .all()
-    )
+    if current_user.role == UserRole.DRIVER:
+        rides = (
+            db.query(Ride)
+            .filter(Ride.driver_id == current_user.id)
+            .order_by(Ride.created_at.desc())
+            .all()
+        )
+    else:
+        rides = (
+            db.query(Ride)
+            .filter(Ride.passenger_id == current_user.id)
+            .order_by(Ride.created_at.desc())
+            .all()
+        )
+
+    return [_serialize_ride(db, ride) for ride in rides]
 
 
 @router.get("/{ride_id}", response_model=RideResponse)
@@ -161,7 +217,7 @@ def get_ride(
             detail="Not authorized to view this ride"
         )
 
-    return ride
+    return _serialize_ride(db, ride)
 
 
 @router.post("/{ride_id}/cancel", response_model=RideResponse)
@@ -191,7 +247,8 @@ async def cancel_ride(
 
     if ride.status not in (
         RideStatus.REQUESTED,
-        RideStatus.SEARCHING
+        RideStatus.SEARCHING,
+        RideStatus.DRIVER_ASSIGNED
     ):
         raise HTTPException(
             status_code=400,
@@ -219,4 +276,13 @@ async def cancel_ride(
     except Exception as exc:
         print(f"Kafka cancellation event failed: {exc}")
 
-    return ride
+    await manager.broadcast(
+        ride.id,
+        {
+            "event": "ride_cancelled",
+            "ride_id": ride.id,
+            "status": ride.status.value
+        }
+    )
+
+    return _serialize_ride(db, ride)
