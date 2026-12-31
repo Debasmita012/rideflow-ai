@@ -9,6 +9,7 @@ from app.models.payment import (
     PaymentMethod
 )
 from app.models.ride import Ride, RideStatus
+from app.models.features import Wallet, WalletTransaction
 
 
 def process_mock_payment(
@@ -51,6 +52,20 @@ def process_mock_payment(
 
     try:
         db.add(payment)
+        wallet = db.query(Wallet).filter(Wallet.user_id == passenger_id).first()
+        if not wallet:
+            wallet = Wallet(user_id=passenger_id, balance=0.0, loyalty_points=0)
+            db.add(wallet)
+            db.flush()
+        reward_points = max(1, int(ride.estimated_fare // 10))
+        wallet.loyalty_points += reward_points
+        db.add(WalletTransaction(
+            wallet_id=wallet.id,
+            amount=0.0,
+            points=reward_points,
+            description=f"Ride #{ride.id} loyalty reward",
+            reference=f"RIDE-REWARD-{ride.id}",
+        ))
         db.commit()
         db.refresh(payment)
         return payment

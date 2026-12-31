@@ -7,6 +7,7 @@ import Booking from "./pages/Booking";
 import DriverDashboard from "./pages/DriverDashboard";
 import RideHistory from "./pages/RideHistory";
 import AdminDashboard from "./pages/AdminDashboard";
+import WalletSupport from "./pages/WalletSupport";
 import Navbar from "./components/Navbar";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { useAuthStore } from "./store/authStore";
@@ -185,6 +186,8 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
+
+      <Route path="/wallet" element={<ProtectedRoute allowedRoles={["passenger"]}><WalletSupport /></ProtectedRoute>} />
 
       <Route
         path="/driver"

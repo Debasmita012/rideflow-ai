@@ -13,7 +13,8 @@ from app.api.v1.endpoints import (
     tracking,
     payments,
     admin,
-    safety
+    safety,
+    features
 )
 from app.db.database import engine, Base, SessionLocal
 from app.db.redis import check_redis
@@ -166,6 +167,10 @@ app.include_router(
 )
 app.include_router(
     safety.router,
+    prefix="/api/v1"
+)
+app.include_router(
+    features.router,
     prefix="/api/v1"
 )
 app.include_router(tracking.router)

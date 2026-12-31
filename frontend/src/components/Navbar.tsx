@@ -64,6 +64,9 @@ export default function Navbar() {
               <Link className={isActive("/history")} to="/history">
                 My Rides
               </Link>
+              <Link className={isActive("/wallet")} to="/wallet">
+                Wallet &amp; Help
+              </Link>
             </>
           )}
 
