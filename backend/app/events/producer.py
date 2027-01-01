@@ -10,12 +10,24 @@ producer = None
 async def start_producer():
     global producer
 
-    producer = AIOKafkaProducer(
-        bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS,
-        value_serializer=lambda value: json.dumps(value).encode("utf-8")
-    )
+    # Kafka is optional during initial deployment.
+    if not settings.KAFKA_BOOTSTRAP_SERVERS:
+        print("Kafka is disabled. Continuing without Kafka.")
+        return
 
-    await producer.start()
+    try:
+        producer = AIOKafkaProducer(
+            bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS,
+            value_serializer=lambda value: json.dumps(value).encode("utf-8")
+        )
+
+        await producer.start()
+        print("Kafka producer started successfully!")
+
+    except Exception as exc:
+        producer = None
+        print(f"Kafka unavailable: {exc}")
+        print("Continuing without Kafka.")
 
 
 async def stop_producer():
@@ -32,7 +44,8 @@ async def publish_ride_event(
     passenger_id: int
 ):
     if producer is None:
-        raise RuntimeError("Kafka producer is not running")
+        print(f"Kafka unavailable. Skipping event: {event_type}")
+        return None
 
     event = {
         "event_type": event_type,
