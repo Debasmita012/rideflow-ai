@@ -19,3 +19,4 @@ pandas
 numpy
 joblib
 sentry-sdk
+psycopg[binary]
